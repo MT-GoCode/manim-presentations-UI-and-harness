@@ -97,6 +97,13 @@ def show_for(position: p.Before | p.At, beat: d.BuiltBeat, how: How) -> Shown:
             return p.Hold(position=position, clip=clip)
 
 
+def runs_on(beats: tuple[d.BuiltBeat, ...] | list[d.BuiltBeat], played: p.At) -> p.At | None:
+    """The loop a played beat runs straight into when it ends, if the next beat is one: a loop never waits for a
+    click to start, so a change and the loop after it are one press."""
+    i = [b.slug for b in beats].index(played.slug)
+    return p.At(slug=beats[i + 1].slug) if i + 1 < len(beats) and beats[i + 1].kind == "loop" else None
+
+
 def held(message: Shown) -> Shown:
     """What `message` shows once it settles: a Play ends holding its last frame."""
     return p.Hold(position=message.position, clip=message.clip) if isinstance(message, p.Play) else message
@@ -510,6 +517,9 @@ class Presenter(QMainWindow):
                     self.now = message
                     self.red.pop("failed", None)
                     self.refresh_status()
+                    if isinstance(sent, p.Play) and message.state == "held":
+                        if (loop := runs_on(self.deck.beats, sent.position)) is not None:
+                            self.go(loop, "play")
             case p.Failed(position=position, clip=clip, reason=reason):
                 self.red["failed"] = f"Audience could not play {Path(clip).name} at {position}: {reason}"
                 self.refresh_status()

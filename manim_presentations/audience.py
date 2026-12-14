@@ -88,6 +88,8 @@ class Audience(QWidget):
         self.shown: Shown | None = None
         self.expect: Expect = None
         self.last_valid: QVideoFrame | None = None  # of the shown clip
+        self.on_screen: QVideoFrame | None = None  # the last real frame the sink got, whatever clip it was from
+        self.keeping = False  # True while that frame is being put back: its own arrival is not a new presentation
         self.on_failure: QVideoFrame | None = None  # the previous clip's last frame, kept up if the shown clip fails
         self.now: p.NowCovered | p.NowAt | None = None
         self.client: QLocalSocket | None = None
@@ -173,14 +175,22 @@ class Audience(QWidget):
                 self.expect = Awaiting(then, 0)
             case "end", QMediaPlayer.MediaStatus.EndOfMedia:
                 assert self.last_valid is not None
-                self.sink.setVideoFrame(self.last_valid)  # an empty frame precedes EndOfMedia: show the last real one
                 self.report("held", self.last_valid)
             case _:
                 pass
 
     def _presented(self, frame: QVideoFrame) -> None:
-        if not frame.isValid():
+        if self.keeping:
             return
+        if not frame.isValid():
+            # Qt puts an empty frame on the sink when the source changes and when a clip ends, and it stays until the
+            # next clip's first frame decodes (134 ms measured switching 3456×2168 clips): the last picture stays up.
+            if self.on_screen is not None:
+                self.keeping = True
+                self.sink.setVideoFrame(self.on_screen)
+                self.keeping = False
+            return
+        self.on_screen = QVideoFrame(frame)
         match self.expect:
             case Awaiting(then=then, at_us=at) if frame.startTime() <= at < frame.endTime():
                 self.last_valid = QVideoFrame(frame)

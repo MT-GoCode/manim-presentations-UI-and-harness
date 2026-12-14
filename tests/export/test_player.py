@@ -92,6 +92,13 @@ def test_a_played_beat_ends_on_its_last_frame_and_a_loop_keeps_looping(player, f
     assert not player.page.evaluate("T.top().paused")
 
 
+def test_a_played_beat_runs_straight_into_a_following_loop(player):
+    player.page.keyboard.press("ArrowDown")
+    player.page.keyboard.press("ArrowDown")  # b, whose next beat c is a loop
+    player.page.wait_for_function("() => (T.top().code >> 8) === 3")  # with no further press, beat c is on screen
+    assert player.page.evaluate("position") == {"kind": "at", "slug": player.page.evaluate("SLUGS[2]")}
+
+
 def test_presses_faster_than_the_player_land_once_on_the_last(player):
     player.page.evaluate("T.log = []")
     player.page.evaluate(

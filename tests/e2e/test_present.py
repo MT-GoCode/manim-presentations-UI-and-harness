@@ -60,7 +60,7 @@ def kind(slug):
 
 
 def test_every_key_through_the_whole_talk(talk, open_, qtbot):
-    """↓ through every beat, then ↑ into the loop, Next out of the running loop, and R on a loop and on a beat;
+    """↓ through every beat (a played beat runs straight into the loop after it), then ↑ into the loop, Next out of the running loop, and R on a loop and on a beat;
     after each key, what the Audience reports. The log is the stratum's human-verifiable result."""
     window = open_(talk)
     log = []
@@ -70,9 +70,14 @@ def test_every_key_through_the_whole_talk(talk, open_, qtbot):
         log.append(f"{window.position!r} -> {window.now!r}")
 
     expect(p.Before())
-    for slug in TALK:
+    for i, slug in enumerate(TALK):
+        if kind(slug) == "looping" and kind(TALK[i - 1]) == "held":
+            continue  # the played beat before it ran straight into it: no press
         press(window, Qt.Key.Key_Down)
-        expect(p.At(slug=slug), kind(slug))
+        if i + 1 < len(TALK) and kind(TALK[i + 1]) == "looping":
+            expect(p.At(slug=TALK[i + 1]), "looping")
+        else:
+            expect(p.At(slug=slug), kind(slug))
     press(window, Qt.Key.Key_Up)
     expect(p.At(slug="keeps-going"), "looping")
     press(window, Qt.Key.Key_R)
@@ -136,8 +141,9 @@ def test_a_rebuild_that_keeps_the_playing_clip_leaves_the_audience_alone(talk, o
     commit_from(talk, other)
     settled(qtbot, window, talk)
     assert window.now.state == "playing"  # the swap landed mid-play
-    qtbot.waitUntil(now_is(window, p.At(slug="build-up"), "held"), timeout=WAIT_MS)  # it finishes on its own
-    assert sent == []
+    # It finishes on its own and runs on into the loop after it: that one message, and none for the rebuild.
+    qtbot.waitUntil(now_is(window, p.At(slug="keeps-going"), "looping"), timeout=WAIT_MS)
+    assert [(type(m), m.position) for m in sent] == [(p.Loop, p.At(slug="keeps-going"))]
 
 
 def test_a_rebuild_that_changes_the_current_beat_shows_its_new_held_state(talk, open_, qtbot, rebuilt):

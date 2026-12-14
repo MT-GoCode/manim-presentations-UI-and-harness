@@ -118,12 +118,15 @@ class Client:
 
 @pytest.fixture
 def rig(qtbot):
-    """An Audience in this process (its player and sink are inspectable) and a connected client."""
+    """An Audience in this process (its player and sink are inspectable), a connected client, and every frame the
+    player presented (a frame the Audience puts back to keep the picture up is not one)."""
     view = audience.Audience(socket_path(), "Test talk")
     qtbot.addWidget(view)
     view.place()
     presented: list[QVideoFrame] = []
-    view.sink.videoFrameChanged.connect(lambda f: f.isValid() and presented.append(QVideoFrame(f)))
+    view.sink.videoFrameChanged.connect(
+        lambda f: f.isValid() and not view.keeping and presented.append(QVideoFrame(f))
+    )
     client = Client(qtbot, view.server.fullServerName())
     hello = client.next()
     assert hello == p.Hello(last=None, protocol=p.AUDIENCE_CODE)
@@ -232,6 +235,27 @@ def test_a_switch_from_a_running_loop_reports_only_the_new_clip(rig, clips, qtbo
                 assert client.next() == p.NowCovered(position=p.Before(), clip=b)
                 after = [shows(f) for f in presented[start:]]
                 assert ("a", 0) not in after[after.index(("b", 0)) :] and shows(view.sink.videoFrame()) == ("b", 0)
+
+
+@pytest.mark.parametrize("to", ["play", "loop"])
+def test_a_switch_never_leaves_an_empty_frame_on_the_sink(rig, clips, qtbot, to):
+    """Qt emits an empty frame when the source changes and when a clip ends; the audience must keep the last picture
+    up until the next real frame, or every Next flashes black."""
+    view, client, presented = rig
+    on_sink: list[bool] = []
+    view.sink.videoFrameChanged.connect(lambda _frame: on_sink.append(view.sink.videoFrame().isValid()))
+    client.send(p.Loop(position=at("x"), clip=str(clips["a"])))
+    assert client.next().state == "looping"
+    qtbot.waitUntil(lambda: any(shows(f)[1] >= 10 for f in presented), timeout=WAIT_MS)
+    on_sink.clear()
+    if to == "play":
+        client.send(p.Play(position=at(), clip=str(clips["b"])))
+        assert client.next().state == "playing"
+        assert client.next().state == "held"
+    else:
+        client.send(p.Loop(position=at(), clip=str(clips["b"])))
+        assert client.next().state == "looping"
+    assert on_sink and all(on_sink)
 
 
 @pytest.mark.parametrize("running", ["play", "loop"])

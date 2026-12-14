@@ -103,6 +103,10 @@ function show({beat, frame, play}) {
     v.remove();  // the front video, and its frame, stay
     throw new Error(`clip ${beat} failed to load`);
   });
+  // A played beat that ends right before a loop runs straight into it, as the Presenter does (presenter.runs_on).
+  if (play && !v.loop && M.beats[beat + 1]?.kind === "loop") {
+    v.addEventListener("ended", () => { if (mine === shows) act("next"); }, {once: true});
+  }
   v.src = blobUrl(beat);
   stage.prepend(v);
 }
